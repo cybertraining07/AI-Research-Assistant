@@ -358,3 +358,26 @@ GitHub: https://github.com/cybertraining07
 ## Repository
 
 https://github.com/cybertraining07/AI-Research-Assistant
+
+
+---
+
+## Application Screenshots
+
+### 1. Main Dashboard
+
+The main interface of the AI Research Assistant, showing the application dashboard and available features.
+
+![AI Research Assistant Dashboard](docs/screenshots/dashboard.png)
+
+### 2. Document Management
+
+The document management interface, demonstrating document upload and management.
+
+![Document Management](docs/screenshots/document-management.png)
+
+### 3. Research Answer and Retrieved Sources
+
+Example of a research question answered using retrieval-augmented generation (RAG), with retrieved source documents displayed.
+
+![Research Answer](docs/screenshots/research-answer.png)
