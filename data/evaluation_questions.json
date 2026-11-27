@@ -1,0 +1,32 @@
+[
+  {
+    "question": "What accuracy did the fine-tuned ResNet-50 achieve?",
+    "expected_answer": "89.96 percent",
+    "expected_source": "sample_research.txt",
+    "answerable": true
+  },
+  {
+    "question": "Which dataset was used for the ResNet-50 research?",
+    "expected_answer": "CIFAR-10",
+    "expected_source": "sample_research.txt",
+    "answerable": true
+  },
+  {
+    "question": "What validation accuracy did the lightweight transformer achieve?",
+    "expected_answer": "91.25 percent",
+    "expected_source": "29f899ec82584b7db241e9c3e96901d5.txt",
+    "answerable": true
+  },
+  {
+    "question": "What hardware was used for the transformer evaluation?",
+    "expected_answer": "CPU inference",
+    "expected_source": "29f899ec82584b7db241e9c3e96901d5.txt",
+    "answerable": true
+  },
+  {
+    "question": "What was the training time of the ResNet-50 model?",
+    "expected_answer": "",
+    "expected_source": "",
+    "answerable": false
+  }
+]
