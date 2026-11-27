@@ -2,7 +2,7 @@
 
 A local Retrieval-Augmented Generation (RAG) application that allows users to upload research documents, ask questions about their contents, and receive AI-generated answers supported by retrieved source information.
 
-The application uses a locally hosted language model through Ollama, semantic embeddings, a vector store, FastAPI, and Streamlit.
+The application uses a locally hosted language model through Ollama, semantic embeddings, JSON-based vector storage, FastAPI, and Streamlit.
 
 ## Project Overview
 
@@ -20,7 +20,7 @@ The system also includes persistent conversation history, document management, a
 - **Semantic embeddings:** Generate document embeddings using Nomic.
 - **Semantic search:** Retrieve relevant research passages using similarity scores.
 - **RAG question answering:** Generate answers using retrieved document context.
-- **Source attribution:** Display the filenames of retrieved research documents.
+- **Source attribution:** Display filenames and similarity scores for retrieved sources.
 - **Local LLM inference:** Run Qwen 2.5 1.5B through Ollama.
 - **Persistent chat history:** Save and restore previous conversations using JSON storage.
 - **Document management:** View and delete indexed documents.
@@ -46,76 +46,68 @@ The system also includes persistent conversation history, document management, a
 
 ## System Architecture
 
-```text
-                 USER
-                  |
-                  v
-          STREAMLIT INTERFACE
-                  |
-                  v
-             FASTAPI API
-                  |
-          +-------+-------+
-          |               |
-          v               v
-    DOCUMENT UPLOAD    USER QUESTION
-          |               |
-          v               v
-     TEXT EXTRACTION  QUERY EMBEDDING
-          |               |
-          v               v
-      TEXT CHUNKING   SEMANTIC SEARCH
-          |               |
-          v               v
-     NOMIC EMBEDDINGS  VECTOR STORE
-          |               |
-          v               v
-      JSON STORAGE   RETRIEVED CONTEXT
-                          |
-                          v
-                     OLLAMA LLM
-                          |
-                          v
-                   GENERATED ANSWER
-                          |
-                          v
-                  SOURCE ATTRIBUTION
-                          |
-                          v
-                  STREAMLIT DISPLAY
+```mermaid
+flowchart TD
+    A["User"] --> B["Streamlit Interface"]
+    B --> C["FastAPI Backend"]
+
+    C --> D["Document Upload"]
+    C --> E["Research Question"]
+
+    D --> F["PDF / TXT Extraction"]
+    F --> G["Text Chunking"]
+    G --> H["Nomic Embeddings"]
+    H --> I[("JSON Vector Store")]
+
+    E --> J["Query Embedding"]
+    J --> K["Semantic Retrieval"]
+    I --> K
+
+    K --> L["Retrieved Research Context"]
+    L --> M["Ollama - Qwen 2.5 1.5B"]
+    M --> N["Generated Answer"]
+    N --> O["Source Attribution"]
+    O --> B
+
+    B --> P[("Persistent Chat History")]
+
+    style A fill:#2563eb,color:#fff
+    style M fill:#7c3aed,color:#fff
+    style I fill:#047857,color:#fff
+    style P fill:#047857,color:#fff
 ```
 
 ## How It Works
 
-### 1. Document ingestion
+### 1. Document Ingestion
 
 Users upload PDF or TXT research documents through the Streamlit interface.
 
 The backend extracts the document text and divides it into smaller chunks.
 
-### 2. Embedding generation
+### 2. Embedding Generation
 
 The application generates numerical embeddings for each text chunk using the Nomic embedding model.
 
-### 3. Vector storage
+### 3. Vector Storage
 
 The generated embeddings, document text, filenames, and chunk metadata are stored locally in JSON-based vector storage.
 
-### 4. Semantic retrieval
+### 4. Semantic Retrieval
 
 When a user submits a question, the application generates a query embedding and searches the stored document embeddings for relevant passages.
 
-### 5. Answer generation
+### 5. Answer Generation
 
 The retrieved passages are provided as context to the Qwen 2.5 1.5B language model through Ollama.
 
 The model is instructed to answer using the available research evidence and acknowledge when the documents do not contain enough information.
 
-### 6. Source attribution
+### 6. Source Attribution
 
 The application returns the generated answer together with the filenames and similarity scores of the retrieved sources.
 
-### 7. Conversation persistence
+### 7. Conversation Persistence
 
 Questions, generated answers, and source information are saved in JSON storage so previous conversations can be restored.
 
@@ -213,10 +205,7 @@ AI-Research-Assistant/
 │
 ├── data/
 │   ├── documents/
-│   ├── vector_store.json
-│   ├── vector_store_backup.json
-│   ├── evaluation_questions.json
-│   └── chat_history.json
+│   └── evaluation_questions.json
 │
 ├── scripts/
 │   ├── evaluate_retrieval.py
@@ -226,6 +215,7 @@ AI-Research-Assistant/
 ├── .streamlit/
 │   └── config.toml
 │
+├── .gitignore
 ├── requirements.txt
 └── README.md
 ```
@@ -241,14 +231,14 @@ AI-Research-Assistant/
 
 The application was developed and tested using CPU-based inference.
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/cybertraining07/AI-Research-Assistant.git
 cd AI-Research-Assistant
 ```
 
-### 2. Create a virtual environment
+### 2. Create a Virtual Environment
 
 ```bash
 python -m venv .venv
@@ -260,13 +250,13 @@ Activate it on Linux:
 source .venv/bin/activate
 ```
 
-### 3. Install dependencies
+### 3. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 4. Install and start Ollama
+### 4. Install and Start Ollama
 
 Install Ollama using the official instructions:
 
@@ -281,7 +271,7 @@ ollama pull nomic-embed-text
 
 Ensure the Ollama service is running before starting the application.
 
-### 5. Start the FastAPI backend
+### 5. Start the FastAPI Backend
 
 ```bash
 uvicorn app.api.main:app --host 127.0.0.1 --port 8003
@@ -291,7 +281,7 @@ API documentation:
 
 http://127.0.0.1:8003/docs
 
-### 6. Start the Streamlit interface
+### 6. Start the Streamlit Interface
 
 Open a second terminal, activate the virtual environment, navigate to the project directory, and run:
 
@@ -305,19 +295,19 @@ http://127.0.0.1:8501
 
 ## Running the Evaluations
 
-### Retrieval evaluation
+### Retrieval Evaluation
 
 ```bash
 python scripts/evaluate_retrieval.py
 ```
 
-### Answer-quality evaluation
+### Answer-Quality Evaluation
 
 ```bash
 python scripts/evaluate_answers.py
 ```
 
-### Automated tests
+### Automated Tests
 
 ```bash
 pytest -v
@@ -341,6 +331,7 @@ pytest -v
 - Improve document management and metadata filtering.
 - Add Docker deployment and production monitoring.
 - Explore more efficient local language models.
+- Add application screenshots and a demonstration video.
 
 ## Skills Demonstrated
 
@@ -363,3 +354,7 @@ pytest -v
 AI Annotation Professional | AI/ML Research Projects | Python Development
 
 GitHub: https://github.com/cybertraining07
+
+## Repository
+
+https://github.com/cybertraining07/AI-Research-Assistant
