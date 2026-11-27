@@ -10,7 +10,7 @@ The AI Research Assistant is designed to make research documents easier to searc
 
 Users can upload PDF and TXT documents, ask natural-language questions, and receive answers generated using relevant passages retrieved from their uploaded documents.
 
-The system also includes persistent conversation history, document management, automated tests, and separate retrieval and answer-quality evaluation scripts.
+The system also includes persistent conversation history, document management, automated tests, retrieval evaluation, answer-quality evaluation, and an experimental evidence-based faithfulness evaluator.
 
 ## Key Features
 
@@ -22,11 +22,14 @@ The system also includes persistent conversation history, document management, a
 - **RAG question answering:** Generate answers using retrieved document context.
 - **Source attribution:** Display filenames and similarity scores for retrieved sources.
 - **Local LLM inference:** Run Qwen 2.5 1.5B through Ollama.
+- **Faithfulness evaluation:** Examine generated factual claims against retrieved research evidence.
+- **Evidence quotation validation:** Check whether supporting quotations actually appear in retrieved passages.
 - **Persistent chat history:** Save and restore previous conversations using JSON storage.
 - **Document management:** View and delete indexed documents.
 - **REST API:** Provide application functionality through FastAPI.
 - **Web interface:** Interact with the application through Streamlit.
-- **Evaluation scripts:** Measure retrieval performance and answer quality.
+- **Retrieval evaluation:** Measure document retrieval performance.
+- **Answer evaluation:** Evaluate expected-answer matching, source attribution, and abstention.
 - **Automated tests:** Validate core functionality using pytest.
 
 ## Technology Stack
@@ -35,13 +38,14 @@ The system also includes persistent conversation history, document management, a
 |---|---|
 | Python | Application development |
 | Ollama | Local LLM inference |
-| Qwen 2.5 1.5B | Answer generation |
+| Qwen 2.5 1.5B | Answer generation and assisted evaluation |
 | Nomic Embeddings | Text embeddings |
 | NumPy | Numerical operations |
 | FastAPI | Backend API |
 | Streamlit | User interface |
 | JSON | Local data and conversation storage |
 | pytest | Automated testing |
+| HTTPX | HTTP communication |
 | PDF processing libraries | PDF text extraction |
 
 ## System Architecture
@@ -54,66 +58,94 @@ flowchart TD
     C --> D["Document Upload"]
     C --> E["Research Question"]
 
-    D --> F["PDF / TXT Extraction"]
-    F --> G["Text Chunking"]
+    D --> F["Document Loader"]
+    F --> G["Text Splitter"]
     G --> H["Nomic Embeddings"]
-    H --> I[("JSON Vector Store")]
+    H --> I["JSON Vector Store"]
 
     E --> J["Query Embedding"]
     J --> K["Semantic Retrieval"]
     I --> K
 
     K --> L["Retrieved Research Context"]
-    L --> M["Ollama - Qwen 2.5 1.5B"]
+    L --> M["Ollama / Qwen 2.5 1.5B"]
     M --> N["Generated Answer"]
     N --> O["Source Attribution"]
-    O --> B
 
-    B --> P[("Persistent Chat History")]
+    N --> P["Faithfulness Evaluator"]
+    L --> P
+    P --> Q["Claim Verification Results"]
 
-    style A fill:#2563eb,color:#fff
-    style M fill:#7c3aed,color:#fff
-    style I fill:#047857,color:#fff
-    style P fill:#047857,color:#fff
+    N --> R["Persistent Chat History"]
 ```
 
 ## How It Works
 
-### 1. Document Ingestion
+### 1. Document Upload
 
 Users upload PDF or TXT research documents through the Streamlit interface.
 
-The backend extracts the document text and divides it into smaller chunks.
+The application sends uploaded documents to the FastAPI backend for processing.
 
-### 2. Embedding Generation
+### 2. Text Extraction
 
-The application generates numerical embeddings for each text chunk using the Nomic embedding model.
+The document loader extracts readable text from uploaded documents.
 
-### 3. Vector Storage
+### 3. Text Chunking
 
-The generated embeddings, document text, filenames, and chunk metadata are stored locally in JSON-based vector storage.
+Extracted text is divided into smaller passages using configurable chunk sizes and overlap.
 
-### 4. Semantic Retrieval
+This allows the retrieval system to identify relevant sections rather than processing entire documents as a single block.
 
-When a user submits a question, the application generates a query embedding and searches the stored document embeddings for relevant passages.
+### 4. Embedding Generation
 
-### 5. Answer Generation
+The application generates semantic embeddings using the `nomic-embed-text` model through Ollama.
 
-The retrieved passages are provided as context to the Qwen 2.5 1.5B language model through Ollama.
+### 5. Vector Storage
 
-The model is instructed to answer using the available research evidence and acknowledge when the documents do not contain enough information.
+Document passages, source filenames, chunk information, and embeddings are stored in a local JSON-based vector store.
 
-### 6. Source Attribution
+Previously indexed chunks belonging to an updated document are replaced to prevent duplicate indexing.
+
+### 6. Semantic Retrieval
+
+When a user submits a research question, the application generates a query embedding and compares it with stored document embeddings using cosine similarity.
+
+The most relevant passages are returned as research context.
+
+### 7. Answer Generation
+
+Retrieved passages are passed to Qwen 2.5 1.5B through Ollama.
+
+The model generates an answer using the retrieved research evidence.
+
+The RAG prompt instructs the model not to invent information and to identify the source filenames.
+
+### 8. Source Attribution
 
 The application returns the generated answer together with the filenames and similarity scores of the retrieved sources.
 
-### 7. Conversation Persistence
+### 9. Conversation Persistence
 
 Questions, generated answers, and source information are saved in JSON storage so previous conversations can be restored.
 
+### 10. Faithfulness Evaluation
+
+The faithfulness evaluator examines factual claims in generated answers against retrieved research passages.
+
+It evaluates individual sentences and uses three verdict categories:
+
+- **Supported:** The retrieved evidence directly confirms the claim.
+- **Unsupported:** The retrieved evidence directly contradicts the claim.
+- **Uncertain:** The available evidence is insufficient to verify the claim.
+
+For supported claims, the evaluator requests an evidence quotation and checks whether that quotation appears in the retrieved passages.
+
+If the quotation cannot be verified, the claim is downgraded to uncertain.
+
 ## Evaluation Results
 
-The project includes separate retrieval and answer-quality evaluation scripts.
+The project includes separate retrieval, answer-quality, abstention, and faithfulness evaluation components.
 
 ### Retrieval Evaluation
 
@@ -143,27 +175,82 @@ Five questions were used to evaluate answer correctness, source attribution, and
 
 The unanswerable question asked:
 
-"What was the training time of the ResNet-50 model?"
+> What was the training time of the ResNet-50 model?
 
 The assistant correctly acknowledged that the available research passages did not contain this information.
 
-**Evaluation limitation:** These results come from a small, controlled dataset. The abstention detector uses phrase matching, and the answer evaluation uses expected-answer matching. These results are useful development checks, not a comprehensive semantic hallucination or faithfulness assessment.
+### Evidence-Based Faithfulness Evaluation
+
+The project includes an LLM-assisted faithfulness evaluator implemented in:
+
+`app/llm/faithfulness.py`
+
+The evaluator uses sentence-level processing, factual claim extraction, evidence quotation requirements, and quotation matching against retrieved research passages.
+
+Three controlled real-model scenarios were tested using the local Qwen 2.5 1.5B model.
+
+#### Real-model evaluation results
+
+| Test scenario | Expected verdict | Observed verdict |
+|---|---|---|
+| Correct ResNet-50 accuracy claim (89.96%) | Supported | Supported |
+| Fabricated training duration and GPU details | Uncertain | Uncertain |
+| Contradictory accuracy claim (65.2%) | Unsupported | Unsupported |
+
+#### Faithfulness scores
+
+| Scenario | Score | Supported | Uncertain | Unsupported |
+|---|---:|---:|---:|---:|
+| Correct research answer | 1.00 | 1 | 0 | 0 |
+| Fabricated training details | 0.50 | 1 | 1 | 0 |
+| Contradictory accuracy | 0.00 | 0 | 0 | 1 |
+
+The fabricated answer included the statement:
+
+> The model was trained for 500 hours using 8 GPUs.
+
+The evaluator did not accept this claim as supported because its proposed evidence quotation could not be found in the retrieved research passages.
+
+The contradiction test used an incorrect accuracy claim of 65.2%, while the research evidence reported 89.96%. The evaluator classified the claim as unsupported.
+
+**Important evaluation limitations:** These are three controlled real-model examples, not a comprehensive benchmark. The evaluator relies on a small local language model and may still omit claims, misclassify evidence, or generate inaccurate explanations. Exact quotation matching confirms that a quotation exists in the retrieved text, but does not prove that it logically supports the claim. The faithfulness score is a supported-claim ratio, not a calibrated probability of correctness.
+
+### Evaluation Limitations
+
+The retrieval and answer-quality results also come from a small, controlled dataset.
+
+- Retrieval evaluation uses only two indexed research documents.
+- Answer correctness uses expected-answer matching.
+- Abstention evaluation uses phrase-based detection.
+- Faithfulness evaluation relies on an LLM-as-judge approach.
+- The current faithfulness tests cover only three controlled real-model scenarios.
+
+These results are development and portfolio evaluation checks, not comprehensive evidence of production-level reliability.
 
 ## Automated Tests
 
-The project currently has eight passing pytest tests.
+The project currently has 14 passing pytest tests.
 
 | Test area | Tests |
 |---|---:|
 | RAG functionality | 3 |
-| Abstention detection | 3 |
-| Evaluation dataset integrity | 2 |
-| **Total** | **8 passed** |
+| Abstention and evaluation dataset | 5 |
+| Faithfulness evaluation | 6 |
+| **Total** | **14 passed** |
 
-Run the test suite:
+The faithfulness tests cover:
+
+- JSON response extraction.
+- Markdown-fenced JSON extraction.
+- Faithfulness score calculation.
+- Empty answer validation.
+- Empty evidence validation.
+- Invalid verdict rejection.
+
+Run the complete test suite:
 
 ```bash
-pytest -v
+python -m pytest -v
 ```
 
 ## Project Structure
@@ -192,7 +279,8 @@ AI-Research-Assistant/
 │   │
 │   ├── llm/
 │   │   ├── ollama_client.py
-│   │   └── rag.py
+│   │   ├── rag.py
+│   │   └── faithfulness.py
 │   │
 │   ├── models/
 │   │   └── schemas.py
@@ -201,16 +289,26 @@ AI-Research-Assistant/
 │
 ├── tests/
 │   ├── test_rag.py
-│   └── test_evaluation.py
+│   ├── test_evaluation.py
+│   └── test_faithfulness.py
 │
 ├── data/
 │   ├── documents/
-│   └── evaluation_questions.json
+│   ├── vector_store.json
+│   ├── vector_store_backup.json
+│   ├── evaluation_questions.json
+│   └── chat_history.json
 │
 ├── scripts/
 │   ├── evaluate_retrieval.py
 │   ├── evaluate_answers.py
 │   └── test_llm.py
+│
+├── docs/
+│   └── screenshots/
+│       ├── dashboard.png
+│       ├── document-management.png
+│       └── research-answer.png
 │
 ├── .streamlit/
 │   └── config.toml
@@ -224,54 +322,72 @@ AI-Research-Assistant/
 
 ### Prerequisites
 
-- Python 3.10 or newer
-- Ollama
-- Git
-- Sufficient RAM for local model inference
+- Python 3.10 or newer.
+- Ollama.
+- Git.
+- Sufficient memory for local CPU-based model inference.
 
-The application was developed and tested using CPU-based inference.
+The application was developed and tested using Python 3.14.10 on Kali Linux with CPU inference.
 
-### 1. Clone the Repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/cybertraining07/AI-Research-Assistant.git
+```
+
+```bash
 cd AI-Research-Assistant
 ```
 
-### 2. Create a Virtual Environment
+### 2. Create a virtual environment
 
 ```bash
 python -m venv .venv
 ```
 
-Activate it on Linux:
+Activate it:
 
 ```bash
 source .venv/bin/activate
 ```
 
-### 3. Install Dependencies
+### 3. Install dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 4. Install and Start Ollama
+### 4. Install and start Ollama
 
 Install Ollama using the official instructions:
 
 https://ollama.com/download
 
-Pull the required models:
+Start the Ollama service if it is not already running.
+
+### 5. Download the required models
 
 ```bash
 ollama pull qwen2.5:1.5b
+```
+
+```bash
 ollama pull nomic-embed-text
 ```
 
-Ensure the Ollama service is running before starting the application.
+Confirm the models are available:
 
-### 5. Start the FastAPI Backend
+```bash
+ollama list
+```
+
+## Running the Application
+
+The backend API and Streamlit interface run separately.
+
+### 1. Start the FastAPI backend
+
+From the project root, activate the virtual environment and run:
 
 ```bash
 uvicorn app.api.main:app --host 127.0.0.1 --port 8003
@@ -281,86 +397,94 @@ API documentation:
 
 http://127.0.0.1:8003/docs
 
-### 6. Start the Streamlit Interface
+### 2. Start the Streamlit interface
 
-Open a second terminal, activate the virtual environment, navigate to the project directory, and run:
+Open a second terminal, enter the project directory, activate the virtual environment, and run:
 
 ```bash
-streamlit run app/streamlit_app.py --server.port 8501
+streamlit run app/streamlit_app.py
 ```
 
-Open the application:
+Streamlit interface:
 
 http://127.0.0.1:8501
 
-## Running the Evaluations
+### 3. Use the application
 
-### Retrieval Evaluation
+1. Open the Streamlit interface.
+2. Upload a PDF or TXT research document.
+3. Wait for document processing and embedding generation.
+4. Enter a research question.
+5. Review the generated answer.
+6. Inspect the retrieved source filenames and similarity scores.
+7. Review previous conversations using persistent chat history.
+
+## Running Evaluations
+
+Run retrieval evaluation:
 
 ```bash
 python scripts/evaluate_retrieval.py
 ```
 
-### Answer-Quality Evaluation
+Run answer-quality evaluation:
 
 ```bash
 python scripts/evaluate_answers.py
 ```
 
-### Automated Tests
+Run automated tests:
 
 ```bash
-pytest -v
+python -m pytest -v
 ```
 
 ## Current Limitations
 
-- The evaluation dataset is small and intended for development testing.
-- Answer correctness is measured using expected-answer phrase matching.
-- Abstention detection uses predefined phrase matching rather than semantic evaluation.
-- The current vector store uses local JSON storage and is not designed for large-scale production workloads.
-- Local LLM inference is CPU-based and may have higher response latency.
-- The system does not yet provide a comprehensive semantic faithfulness or hallucination benchmark.
+- Local JSON storage is suitable for this prototype but is not designed for large-scale concurrent workloads.
+- The application uses a small local language model, which can produce incorrect or incomplete answers.
+- CPU-based inference can be slower than GPU-based inference.
+- Retrieval evaluation currently uses a small document collection.
+- Faithfulness evaluation depends on an LLM evaluator and is not guaranteed to detect every hallucination.
+- Exact evidence quotation matching does not establish logical entailment.
+- The application has not undergone comprehensive production security, scalability, or performance testing.
 
 ## Future Improvements
 
-- Expand the evaluation dataset with more research questions and documents.
-- Introduce semantic answer evaluation and faithfulness metrics.
-- Improve retrieval with reranking and more advanced chunking strategies.
-- Add user authentication and access controls.
-- Improve document management and metadata filtering.
-- Add Docker deployment and production monitoring.
-- Explore more efficient local language models.
-- Add application screenshots and a demonstration video.
+- Expand the research evaluation dataset.
+- Introduce human-labelled faithfulness benchmarks.
+- Improve claim extraction and evidence entailment validation.
+- Add more robust retrieval metrics and ranking comparisons.
+- Evaluate different embedding models and language models.
+- Introduce a persistent database or dedicated vector database.
+- Add authentication and role-based access control.
+- Improve document processing and support additional file formats.
+- Add structured monitoring and evaluation reports.
 
 ## Skills Demonstrated
 
-- Python application development
-- Retrieval-Augmented Generation (RAG)
-- Large Language Model integration with Ollama
-- Text embeddings and semantic search
-- PDF and text document processing
-- FastAPI backend development
-- Streamlit interface development
-- JSON-based persistent storage
-- Automated testing with pytest
-- Retrieval and answer-quality evaluation
-- Error handling and application debugging
+This project demonstrates practical experience with:
+
+- Python application development.
+- Retrieval-Augmented Generation (RAG).
+- Large Language Model integration.
+- Local LLM deployment using Ollama.
+- Semantic embeddings and similarity search.
+- Document processing and text chunking.
+- REST API development using FastAPI.
+- Streamlit application development.
+- JSON-based data persistence.
+- Automated testing with pytest.
+- Retrieval and answer-quality evaluation.
+- LLM-assisted faithfulness evaluation.
+- Evidence verification and hallucination detection.
+- Git and GitHub project management.
 
 ## Author
 
 **Mukaila Owowole**
 
-AI Annotation Professional | AI/ML Research Projects | Python Development
-
 GitHub: https://github.com/cybertraining07
-
-## Repository
-
-https://github.com/cybertraining07/AI-Research-Assistant
-
-
----
 
 ## Application Screenshots
 
