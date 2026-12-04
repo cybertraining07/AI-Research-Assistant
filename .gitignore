@@ -35,3 +35,7 @@ data/documents/
 .env
 
 !.env.example
+
+data/vector_store.backup.json
+
+data/vector_store.sqlite3*

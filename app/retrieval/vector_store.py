@@ -1,29 +1,93 @@
-
-import json
+﻿import json
+import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 
 
-STORE_PATH = Path("data/vector_store.json")
+DB_PATH = Path("data/vector_store.sqlite3")
+LEGACY_STORE_PATH = Path("data/vector_store.json")
 
 
-def _load_records() -> list[dict]:
-    """Load stored document chunks."""
-    if not STORE_PATH.exists():
-        return []
+@contextmanager
+def _connection():
+    """Open and safely close a SQLite connection."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-    return json.loads(STORE_PATH.read_text(encoding="utf-8"))
+    connection = sqlite3.connect(str(DB_PATH))
+
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
-def _save_records(records: list[dict]) -> None:
-    """Persist all document chunks."""
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+def _initialize_store() -> None:
+    """Create the database schema and migrate legacy JSON once."""
 
-    STORE_PATH.write_text(
-        json.dumps(records, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    with _connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS document_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source TEXT NOT NULL,
+                text TEXT NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                embedding TEXT NOT NULL,
+                UNIQUE(source, chunk_index)
+            )
+        """)
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS store_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+
+        migration = connection.execute(
+            "SELECT value FROM store_metadata "
+            "WHERE key = 'legacy_json_migrated'"
+        ).fetchone()
+
+        if migration is not None:
+            return
+
+        if LEGACY_STORE_PATH.exists():
+            records = json.loads(
+                LEGACY_STORE_PATH.read_text(encoding="utf-8")
+            )
+
+            if not isinstance(records, list):
+                raise ValueError("Legacy vector store must contain a list.")
+
+            for record in records:
+                embedding = record["embedding"]
+
+                if not isinstance(embedding, list):
+                    raise ValueError("Invalid legacy embedding.")
+
+                connection.execute(
+                    """
+                    INSERT OR REPLACE INTO document_chunks
+                    (source, text, chunk_index, embedding)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        record["source"],
+                        record["text"],
+                        record["chunk_index"],
+                        json.dumps(embedding),
+                    ),
+                )
+
+        connection.execute(
+            """
+            INSERT INTO store_metadata (key, value)
+            VALUES ('legacy_json_migrated', 'true')
+            """
+        )
 
 
 def save_chunks(chunks: list[dict]) -> None:
@@ -32,58 +96,82 @@ def save_chunks(chunks: list[dict]) -> None:
     if not chunks:
         return
 
-    sources = {chunk["source"] for chunk in chunks}
+    for chunk in chunks:
+        if not all(
+            key in chunk
+            for key in ("source", "text", "chunk_index", "embedding")
+        ):
+            raise ValueError("Chunk is missing required fields.")
 
-    existing = _load_records()
+        if not isinstance(chunk["embedding"], list):
+            raise ValueError("Embedding must be a list.")
 
-    # Remove old chunks belonging to documents being re-indexed.
-    remaining = [
-        record
-        for record in existing
-        if record["source"] not in sources
-    ]
+    _initialize_store()
 
-    # Add the newly generated chunks.
-    remaining.extend(chunks)
+    sources = list({chunk["source"] for chunk in chunks})
 
-    _save_records(remaining)
+    with _connection() as connection:
+        placeholders = ",".join("?" for _ in sources)
+
+        connection.execute(
+            f"DELETE FROM document_chunks WHERE source IN ({placeholders})",
+            sources,
+        )
+
+        connection.executemany(
+            """
+            INSERT INTO document_chunks
+            (source, text, chunk_index, embedding)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                (
+                    chunk["source"],
+                    chunk["text"],
+                    chunk["chunk_index"],
+                    json.dumps(chunk["embedding"]),
+                )
+                for chunk in chunks
+            ],
+        )
+
 
 def list_documents() -> list[dict]:
     """Return indexed documents and their chunk counts."""
-    records = _load_records()
-    documents = {}
 
-    for record in records:
-        source = record["source"]
+    _initialize_store()
 
-        if source not in documents:
-            documents[source] = 0
-
-        documents[source] += 1
+    with _connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT source, COUNT(*)
+            FROM document_chunks
+            GROUP BY source
+            ORDER BY source
+            """
+        ).fetchall()
 
     return [
-        {
-            "filename": filename,
-            "chunks": count,
-        }
-        for filename, count in sorted(documents.items())
+        {"filename": source, "chunks": count}
+        for source, count in rows
     ]
 
 
 def delete_document(filename: str) -> dict:
     """Delete all indexed chunks belonging to a document."""
+
     if not filename.strip():
         raise ValueError("Filename cannot be empty.")
 
-    records = _load_records()
+    _initialize_store()
 
-    remaining = [
-        record
-        for record in records
-        if record["source"] != filename
-    ]
+    with _connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM document_chunks WHERE source = ?",
+            (filename,),
+        )
 
-    deleted_chunks = len(records) - len(remaining)
+        deleted_chunks = cursor.rowcount
 
     if deleted_chunks == 0:
         return {
@@ -91,8 +179,6 @@ def delete_document(filename: str) -> dict:
             "deleted_chunks": 0,
             "message": "Document not found.",
         }
-
-    _save_records(remaining)
 
     return {
         "filename": filename,
@@ -106,13 +192,9 @@ def search_chunks(
     top_k: int = 3,
 ) -> list[dict]:
     """Return the most semantically similar stored chunks."""
+
     if top_k <= 0:
         raise ValueError("top_k must be positive.")
-
-    records = _load_records()
-
-    if not records:
-        return []
 
     query = np.asarray(query_embedding, dtype=float)
     query_norm = np.linalg.norm(query)
@@ -120,10 +202,23 @@ def search_chunks(
     if query_norm == 0:
         raise ValueError("Query embedding cannot be zero.")
 
+    _initialize_store()
+
+    with _connection() as connection:
+        records = connection.execute(
+            """
+            SELECT text, source, embedding
+            FROM document_chunks
+            """
+        ).fetchall()
+
     results = []
 
-    for record in records:
-        vector = np.asarray(record["embedding"], dtype=float)
+    for text, source, embedding_json in records:
+        vector = np.asarray(
+            json.loads(embedding_json),
+            dtype=float,
+        )
 
         if vector.shape != query.shape:
             raise ValueError("Embedding dimensions do not match.")
@@ -138,8 +233,8 @@ def search_chunks(
         )
 
         results.append({
-            "text": record["text"],
-            "source": record["source"],
+            "text": text,
+            "source": source,
             "score": similarity,
         })
 
