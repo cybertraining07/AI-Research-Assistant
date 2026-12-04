@@ -6,7 +6,10 @@ class ChatRequest(BaseModel):
         min_length=1,
         description="The question or instruction for the AI.",
     )
-    model: str = "qwen2.5:1.5b"
+    model: str = Field(
+        default="qwen3:4b-instruct",
+        description="The Ollama model used for generation.",
+    )
 
 
 class ChatResponse(BaseModel):
