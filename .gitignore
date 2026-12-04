@@ -39,3 +39,4 @@ data/documents/
 data/vector_store.backup.json
 
 data/vector_store.sqlite3*
+data/*.backup.sqlite3
