@@ -407,3 +407,132 @@ def test_delete_missing_document(client, monkeypatch):
     assert response.json()["detail"] == (
         "Document not found in the vector store."
     )
+
+def test_document_search_endpoint_returns_results(client, monkeypatch):
+    from app.api import main
+
+    expected = {
+        "documents": [
+            {
+                "filename": "research.pdf",
+                "chunks": 5,
+                "version": 1,
+            }
+        ],
+        "total": 1,
+        "page": 1,
+        "page_size": 10,
+        "total_pages": 1,
+    }
+
+    def fake_search_documents(**kwargs):
+        assert kwargs["search"] == "research"
+        return expected
+
+    monkeypatch.setattr(
+        main,
+        "search_documents",
+        fake_search_documents,
+    )
+
+    response = client.get(
+        "/documents/search",
+        params={"q": "research"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_document_search_endpoint_passes_filters(client, monkeypatch):
+    from app.api import main
+
+    captured = {}
+
+    def fake_search_documents(**kwargs):
+        captured.update(kwargs)
+        return {
+            "documents": [],
+            "total": 0,
+            "page": kwargs["page"],
+            "page_size": kwargs["page_size"],
+            "total_pages": 0,
+        }
+
+    monkeypatch.setattr(
+        main,
+        "search_documents",
+        fake_search_documents,
+    )
+
+    response = client.get(
+        "/documents/search",
+        params={
+            "q": "report",
+            "version": 2,
+            "ingested_after": "2026-01-01",
+            "ingested_before": "2026-12-31",
+            "sort_by": "file_size",
+            "sort_order": "desc",
+            "page": 2,
+            "page_size": 5,
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured["search"] == "report"
+    assert captured["version"] == 2
+    assert captured["ingested_after"] == "2026-01-01"
+    assert captured["ingested_before"].startswith("2026-12-31T23:59:59")
+    assert captured["sort_by"] == "file_size"
+    assert captured["sort_order"] == "desc"
+    assert captured["page"] == 2
+    assert captured["page_size"] == 5
+
+
+def test_document_search_endpoint_rejects_invalid_page(client):
+    response = client.get(
+        "/documents/search",
+        params={"page": 0},
+    )
+
+    assert response.status_code == 422
+
+
+def test_document_search_endpoint_rejects_invalid_page_size(client):
+    response = client.get(
+        "/documents/search",
+        params={"page_size": 101},
+    )
+
+    assert response.status_code == 422
+
+
+def test_document_search_endpoint_rejects_invalid_sort(client):
+    response = client.get(
+        "/documents/search",
+        params={"sort_by": "invalid"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_document_search_endpoint_rejects_invalid_date(client):
+    response = client.get(
+        "/documents/search",
+        params={"ingested_after": "not-a-date"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_document_search_endpoint_rejects_reversed_dates(client):
+    response = client.get(
+        "/documents/search",
+        params={
+            "ingested_after": "2026-12-31",
+            "ingested_before": "2026-01-01",
+        },
+    )
+
+    assert response.status_code == 400

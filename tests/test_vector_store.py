@@ -227,3 +227,89 @@ def test_list_documents_with_metadata_handles_legacy_documents(
     assert documents[0]["file_hash"] is None
     assert documents[0]["file_size"] is None
     assert documents[0]["version"] is None
+
+def test_search_documents_finds_filename_case_insensitively(
+    isolated_store,
+):
+    vector_store.save_document(
+        chunks=[
+            make_chunk("Research_Report.pdf", "Research content", [1.0, 0.0])
+        ],
+        file_hash="hash1",
+        file_size=1024,
+        modified_at=1700000000.0,
+    )
+
+    result = vector_store.search_documents(search="research")
+
+    assert result["total"] == 1
+    assert result["documents"][0]["filename"] == "Research_Report.pdf"
+
+
+def test_search_documents_supports_pagination(isolated_store):
+    for index in range(3):
+        vector_store.save_document(
+            chunks=[
+                make_chunk(
+                    f"document_{index}.txt",
+                    f"Content {index}",
+                    [1.0, 0.0],
+                )
+            ],
+            file_hash=f"hash{index}",
+            file_size=100 + index,
+            modified_at=1700000000.0 + index,
+        )
+
+    result = vector_store.search_documents(
+        page=1,
+        page_size=2,
+        sort_by="filename",
+        sort_order="asc",
+    )
+
+    assert result["total"] == 3
+    assert result["page"] == 1
+    assert result["page_size"] == 2
+    assert result["total_pages"] == 2
+    assert len(result["documents"]) == 2
+
+
+def test_search_documents_filters_by_version(isolated_store):
+    vector_store.save_document(
+        chunks=[
+            make_chunk("versioned.txt", "Original content", [1.0, 0.0])
+        ],
+        file_hash="hash1",
+        file_size=100,
+        modified_at=1700000000.0,
+    )
+
+    result = vector_store.search_documents(version=1)
+
+    assert result["total"] == 1
+    assert result["documents"][0]["version"] == 1
+
+    empty_result = vector_store.search_documents(version=2)
+
+    assert empty_result["total"] == 0
+
+
+def test_search_documents_rejects_invalid_page(isolated_store):
+    with pytest.raises(ValueError, match="page"):
+        vector_store.search_documents(page=0)
+
+
+def test_search_documents_rejects_invalid_page_size(isolated_store):
+    with pytest.raises(ValueError, match="page_size"):
+        vector_store.search_documents(page_size=101)
+
+
+def test_search_documents_rejects_invalid_sort_field(isolated_store):
+    with pytest.raises(ValueError, match="sort field"):
+        vector_store.search_documents(sort_by="invalid_column")
+
+
+def test_search_documents_rejects_invalid_sort_order(isolated_store):
+    with pytest.raises(ValueError, match="sort_order"):
+        vector_store.search_documents(sort_order="sideways")
