@@ -108,7 +108,9 @@ def _validate_chunks(chunks):
 
         for field in required:
             if field not in chunk:
-                raise ValueError(f"Chunk is missing required field: {field}")
+                raise ValueError(
+                    f"Chunk is missing required field: {field}"
+                )
 
         if not isinstance(chunk["embedding"], list):
             raise ValueError("Chunk embedding must be a list.")
@@ -160,6 +162,43 @@ def get_document_metadata(source):
     return dict(row) if row else None
 
 
+def list_documents_with_metadata():
+    """Return indexed documents with their available metadata."""
+    _initialize_store()
+
+    with _connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                chunks.source,
+                COUNT(chunks.source) AS chunk_count,
+                metadata.file_hash,
+                metadata.file_size,
+                metadata.modified_at,
+                metadata.ingested_at,
+                metadata.version
+            FROM document_chunks AS chunks
+            LEFT JOIN document_metadata AS metadata
+                ON chunks.source = metadata.source
+            GROUP BY chunks.source
+            ORDER BY chunks.source
+            """
+        ).fetchall()
+
+    return [
+        {
+            "filename": row["source"],
+            "chunks": row["chunk_count"],
+            "file_hash": row["file_hash"],
+            "file_size": row["file_size"],
+            "modified_at": row["modified_at"],
+            "ingested_at": row["ingested_at"],
+            "version": row["version"],
+        }
+        for row in rows
+    ]
+
+
 def save_document(chunks, file_hash, file_size, modified_at):
     """Atomically replace document chunks and update metadata."""
     _validate_chunks(chunks)
@@ -167,7 +206,9 @@ def save_document(chunks, file_hash, file_size, modified_at):
     sources = {chunk["source"] for chunk in chunks}
 
     if len(sources) != 1:
-        raise ValueError("All chunks must belong to exactly one document.")
+        raise ValueError(
+            "All chunks must belong to exactly one document."
+        )
 
     source = next(iter(sources))
 
@@ -221,8 +262,13 @@ def save_document(chunks, file_hash, file_size, modified_at):
         connection.execute(
             """
             INSERT INTO document_metadata (
-                source, file_hash, file_size, modified_at,
-                ingested_at, chunk_count, version
+                source,
+                file_hash,
+                file_size,
+                modified_at,
+                ingested_at,
+                chunk_count,
+                version
             )
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(source) DO UPDATE SET
@@ -307,6 +353,7 @@ def delete_document(filename):
         "deleted_chunks": deleted,
     }
 
+
 def search_chunks(query_embedding, top_k=5):
     """Return the most similar chunks using cosine similarity."""
     if top_k < 1:
@@ -330,19 +377,26 @@ def search_chunks(query_embedding, top_k=5):
     results = []
 
     for row in rows:
-        embedding = np.array(json.loads(row["embedding"]), dtype=float)
+        embedding = np.array(
+            json.loads(row["embedding"]),
+            dtype=float,
+        )
 
         if embedding.shape != query_vector.shape:
             raise ValueError(
                 "Query and stored embedding dimensions do not match."
             )
 
-        denominator = np.linalg.norm(query_vector) * np.linalg.norm(embedding)
+        denominator = (
+            np.linalg.norm(query_vector) * np.linalg.norm(embedding)
+        )
 
         if denominator == 0:
             score = 0.0
         else:
-            score = float(np.dot(query_vector, embedding) / denominator)
+            score = float(
+                np.dot(query_vector, embedding) / denominator
+            )
 
         results.append(
             {
@@ -354,6 +408,9 @@ def search_chunks(query_embedding, top_k=5):
             }
         )
 
-    results.sort(key=lambda item: item["score"], reverse=True)
+    results.sort(
+        key=lambda item: item["score"],
+        reverse=True,
+    )
 
     return results[:top_k]
