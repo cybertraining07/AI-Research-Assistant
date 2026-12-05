@@ -1,0 +1,384 @@
+{
+    "dataset_size": 4,
+    "document_chunks": 9,
+    "metrics": {
+        "semantic": {
+            "precision_at_3": 0.6666666666666666,
+            "recall_at_3": 1.0,
+            "mrr": 1.0
+        },
+        "keyword": {
+            "precision_at_3": 1.0,
+            "recall_at_3": 0.625,
+            "mrr": 1.0
+        },
+        "hybrid": {
+            "precision_at_3": 0.6666666666666666,
+            "recall_at_3": 1.0,
+            "mrr": 1.0
+        },
+        "hybrid_reranked": {
+            "precision_at_3": 0.6666666666666666,
+            "recall_at_3": 1.0,
+            "mrr": 1.0
+        }
+    },
+    "details": [
+        {
+            "question": "How does Python support machine learning?",
+            "keyword_query": "Python machine learning",
+            "strategy": "semantic",
+            "retrieved": [
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "machine_learning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "unrelated.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does Python support machine learning?",
+            "keyword_query": "Python machine learning",
+            "strategy": "keyword",
+            "retrieved": [
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 1.0,
+                "recall_at_3": 0.5,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does Python support machine learning?",
+            "keyword_query": "Python machine learning",
+            "strategy": "hybrid",
+            "retrieved": [
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "machine_learning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "unrelated.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does Python support machine learning?",
+            "keyword_query": "Python machine learning",
+            "strategy": "hybrid_reranked",
+            "retrieved": [
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "machine_learning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "deep_learning.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "What are neural networks used for?",
+            "keyword_query": "neural networks",
+            "strategy": "semantic",
+            "retrieved": [
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "deep_learning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "unrelated.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "What are neural networks used for?",
+            "keyword_query": "neural networks",
+            "strategy": "keyword",
+            "retrieved": [
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "deep_learning.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 1.0,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "What are neural networks used for?",
+            "keyword_query": "neural networks",
+            "strategy": "hybrid",
+            "retrieved": [
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "deep_learning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "unrelated.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "What are neural networks used for?",
+            "keyword_query": "neural networks",
+            "strategy": "hybrid_reranked",
+            "retrieved": [
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "deep_learning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How can network security be improved?",
+            "keyword_query": "network security",
+            "strategy": "semantic",
+            "retrieved": [
+                {
+                    "source": "network_security.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "cybersecurity.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How can network security be improved?",
+            "keyword_query": "network security",
+            "strategy": "keyword",
+            "retrieved": [
+                {
+                    "source": "network_security.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 1.0,
+                "recall_at_3": 0.5,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How can network security be improved?",
+            "keyword_query": "network security",
+            "strategy": "hybrid",
+            "retrieved": [
+                {
+                    "source": "network_security.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "cybersecurity.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How can network security be improved?",
+            "keyword_query": "network security",
+            "strategy": "hybrid_reranked",
+            "retrieved": [
+                {
+                    "source": "network_security.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "cybersecurity.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "neural_networks.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does data cleaning improve data analysis?",
+            "keyword_query": "data cleaning",
+            "strategy": "semantic",
+            "retrieved": [
+                {
+                    "source": "data_cleaning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "data_analysis.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does data cleaning improve data analysis?",
+            "keyword_query": "data cleaning",
+            "strategy": "keyword",
+            "retrieved": [
+                {
+                    "source": "data_cleaning.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 1.0,
+                "recall_at_3": 0.5,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does data cleaning improve data analysis?",
+            "keyword_query": "data cleaning",
+            "strategy": "hybrid",
+            "retrieved": [
+                {
+                    "source": "data_cleaning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "data_analysis.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "python_research.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        },
+        {
+            "question": "How does data cleaning improve data analysis?",
+            "keyword_query": "data cleaning",
+            "strategy": "hybrid_reranked",
+            "retrieved": [
+                {
+                    "source": "data_cleaning.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "data_analysis.txt",
+                    "chunk_index": 0
+                },
+                {
+                    "source": "machine_learning.txt",
+                    "chunk_index": 0
+                }
+            ],
+            "metrics": {
+                "precision_at_3": 0.6666666666666666,
+                "recall_at_3": 1.0,
+                "mrr": 1.0
+            }
+        }
+    ]
+}

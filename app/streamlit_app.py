@@ -81,7 +81,6 @@ def format_file_size(size):
 
 def display_document_metadata(document):
     """Display document metadata in a consistent format."""
-
     col1, col2, col3 = st.columns(3)
 
     with col1:
@@ -106,6 +105,43 @@ def display_document_metadata(document):
     st.caption(
         f"Last ingested: {document.get('ingested_at') or 'Unknown'}"
     )
+
+
+def display_source_scores(source):
+    """Display only the retrieval scores available for a source."""
+
+    if "similarity" in source:
+        st.caption(
+            f"Semantic similarity: {source['similarity']:.4f}"
+        )
+
+    if "keyword_score" in source:
+        st.caption(
+            f"Keyword match count: {source['keyword_score']}"
+        )
+
+    if "rrf_score" in source:
+        st.caption(
+            f"Hybrid RRF score: {source['rrf_score']:.6f}"
+        )
+
+    if "rerank_score" in source:
+        st.caption(
+            f"Reranking score: {source['rerank_score']:.4f}"
+        )
+
+
+def display_sources(sources):
+    """Display retrieved source filenames and available scores."""
+
+    if not sources:
+        st.info("No relevant research sources were retrieved.")
+        return
+
+    for source in sources:
+        with st.container(border=True):
+            st.write(f"📄 {source.get('filename', 'Unknown source')}")
+            display_source_scores(source)
 
 
 # =====================================================
@@ -341,6 +377,7 @@ try:
 except requests.RequestException as exc:
     st.error(f"Could not search documents: {exc}")
 
+
 if document_result is not None:
 
     documents = document_result["documents"]
@@ -523,7 +560,7 @@ if document_result is not None:
 # =====================================================
 
 st.divider()
-st.header("🔍 Ask Your Research Documents")
+st.header("🔎 Ask Your Research Documents")
 
 question = st.text_area(
     "Enter your research question:",
@@ -533,6 +570,48 @@ question = st.text_area(
     ),
     height=100,
 )
+
+# -----------------------------------------------------
+# RETRIEVAL CONFIGURATION
+# -----------------------------------------------------
+
+st.subheader("Retrieval Settings")
+
+retrieval_mode = st.selectbox(
+    "Retrieval mode",
+    options=["semantic", "keyword", "hybrid"],
+    format_func=lambda mode: {
+        "semantic": "Semantic Search",
+        "keyword": "Keyword Search",
+        "hybrid": "Hybrid Search",
+    }[mode],
+    help=(
+        "Semantic uses embeddings, Keyword searches matching "
+        "terms, and Hybrid combines both approaches."
+    ),
+)
+
+rerank = st.checkbox(
+    "Enable reranking",
+    value=False,
+    help=(
+        "Apply a second-stage relevance ranking to retrieved "
+        "document chunks."
+    ),
+)
+
+top_k = st.slider(
+    "Number of retrieved chunks",
+    min_value=1,
+    max_value=10,
+    value=3,
+    help="Maximum number of document chunks used to generate the answer.",
+)
+
+
+# -----------------------------------------------------
+# ASK RESEARCH ASSISTANT
+# -----------------------------------------------------
 
 if st.button(
     "Ask Research Assistant",
@@ -553,7 +632,12 @@ if st.button(
             try:
                 response = requests.post(
                     f"{API_URL}/ask",
-                    json={"question": question},
+                    json={
+                        "question": question,
+                        "mode": retrieval_mode,
+                        "top_k": top_k,
+                        "rerank": rerank,
+                    },
                     timeout=180,
                 )
 
@@ -584,24 +668,7 @@ if st.button(
                 st.write(result["answer"])
 
                 st.subheader("📚 Retrieved Sources")
-
-                if result["sources"]:
-
-                    for source in result["sources"]:
-
-                        with st.container(border=True):
-
-                            st.write(f"📄 {source['filename']}")
-
-                            st.caption(
-                                "Similarity score: "
-                                f"{source['similarity']:.4f}"
-                            )
-
-                else:
-                    st.info(
-                        "No relevant research sources were retrieved."
-                    )
+                display_sources(result.get("sources", []))
 
             except requests.RequestException as exc:
                 st.error(f"Question failed: {exc}")
@@ -630,18 +697,7 @@ if st.session_state.chat_history:
 
             st.markdown("**Retrieved Sources**")
 
-            if chat.get("sources"):
-
-                for source in chat["sources"]:
-
-                    st.write(
-                        f"- {source['filename']} "
-                        f"(similarity: "
-                        f"{source['similarity']:.4f})"
-                    )
-
-            else:
-                st.write("No sources retrieved.")
+            display_sources(chat.get("sources", []))
 
     if st.button(
         "🗑️ Clear Conversation History",
