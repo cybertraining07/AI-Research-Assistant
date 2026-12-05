@@ -95,7 +95,12 @@ def chat(request: ChatRequest):
 @app.post("/ask", response_model=AskResponse)
 def ask(request: AskRequest):
     try:
-        result = answer_question(request.question)
+        result = answer_question(
+            question=request.question,
+            top_k=request.top_k,
+            mode=request.mode,
+            rerank=request.rerank,
+        )
 
         return AskResponse(
             answer=result["answer"],
@@ -108,12 +113,6 @@ def ask(request: AskRequest):
             detail=str(exc),
         ) from exc
 
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=str(exc),
-        ) from exc
-
 
 # =====================================================
 # DOCUMENT UPLOAD AND INGESTION
@@ -121,9 +120,17 @@ def ask(request: AskRequest):
 
 @app.post("/documents/upload")
 async def upload_document(file: UploadFile = File(...)):
-    extension = Path(file.filename or "").suffix.lower()
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid document filename.",
+        )
 
-    if extension not in {".pdf", ".txt"}:
+    validate_filename(file.filename)
+
+    file_extension = Path(file.filename).suffix.lower()
+
+    if file_extension not in {".pdf", ".txt"}:
         raise HTTPException(
             status_code=400,
             detail="Only PDF and TXT files are supported.",
@@ -140,62 +147,65 @@ async def upload_document(file: UploadFile = File(...)):
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail="Maximum upload size is 10 MB.",
+            detail="The uploaded file exceeds the 10 MB limit.",
         )
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-    filename = f"{uuid4().hex}{extension}"
+    # Generate a unique filename to avoid overwriting uploads.
+    filename = f"{uuid4().hex}{file_extension}"
     file_path = UPLOAD_DIR / filename
 
-    file_path.write_bytes(content)
-
     try:
+        file_path.write_bytes(content)
+
         extracted_text = extract_text(str(file_path))
 
-        if not extracted_text.strip():
-            raise ValueError(
-                "No readable text found in the document."
+        if not extracted_text or not extracted_text.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="No readable text was extracted from the uploaded file.",
             )
 
         ingestion_result = ingest_document(str(file_path))
 
+        return {
+            "message": "Document uploaded and indexed successfully.",
+            "filename": filename,
+            "characters_extracted": len(extracted_text),
+            "chunks_created": ingestion_result["chunks_created"],
+            "embeddings_generated": ingestion_result[
+                "embeddings_generated"
+            ],
+            "skipped": ingestion_result["skipped"],
+            "version": ingestion_result["version"],
+            "preview": extracted_text[:500],
+        }
+
+    except HTTPException:
+        file_path.unlink(missing_ok=True)
+        raise
+
     except ValueError as exc:
         file_path.unlink(missing_ok=True)
-
         raise HTTPException(
             status_code=400,
-            detail=f"Document processing failed: {exc}",
+            detail=str(exc),
         ) from exc
 
     except RuntimeError as exc:
         file_path.unlink(missing_ok=True)
-
         raise HTTPException(
             status_code=503,
-            detail=f"Document processing service unavailable: {exc}",
+            detail=str(exc),
         ) from exc
 
     except OSError as exc:
         file_path.unlink(missing_ok=True)
-
         raise HTTPException(
             status_code=500,
-            detail=f"Document file operation failed: {exc}",
+            detail="Could not save or process the uploaded document.",
         ) from exc
-
-    return {
-        "message": "Document uploaded and indexed successfully.",
-        "filename": filename,
-        "characters_extracted": len(extracted_text),
-        "chunks_created": ingestion_result["chunks_created"],
-        "embeddings_generated": ingestion_result[
-            "embeddings_generated"
-        ],
-        "skipped": ingestion_result["skipped"],
-        "version": ingestion_result["version"],
-        "preview": extracted_text[:500],
-    }
 
 
 # =====================================================

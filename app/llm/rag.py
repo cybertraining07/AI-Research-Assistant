@@ -6,13 +6,20 @@ from app.retrieval.search import retrieve_context
 def answer_question(
     question: str,
     top_k: int = 3,
+    mode: str = "semantic",
+    rerank: bool = False,
 ) -> dict:
-    """Answer a question using retrieved research documents."""
+    """Answer a question using configurable document retrieval."""
 
     if not question.strip():
         raise ValueError("Question cannot be empty.")
 
-    results = retrieve_context(question, top_k=top_k)
+    results = retrieve_context(
+        question,
+        top_k=top_k,
+        mode=mode,
+        rerank=rerank,
+    )
 
     if not results:
         return {
@@ -59,13 +66,35 @@ Provide a clear and concise answer with source citations.
 
     answer = generate_response(prompt)
 
-    sources = [
-        {
+    sources = []
+
+    for result in results:
+        source = {
             "filename": result["source"],
-            "similarity": round(result["score"], 4),
         }
-        for result in results
-    ]
+
+        if "keyword_score" in result:
+            source["keyword_score"] = result["keyword_score"]
+
+        elif "rrf_score" in result:
+            source["rrf_score"] = round(
+                result["rrf_score"],
+                6,
+            )
+
+        elif "score" in result:
+            source["similarity"] = round(
+                result["score"],
+                4,
+            )
+
+        if "rerank_score" in result:
+            source["rerank_score"] = round(
+                result["rerank_score"],
+                4,
+            )
+
+        sources.append(source)
 
     return {
         "answer": answer,

@@ -354,24 +354,71 @@ def delete_document(filename):
     }
 
 
-def search_chunks(query_embedding, top_k=5):
-    """Return the most similar chunks using cosine similarity."""
-    if top_k < 1:
-        raise ValueError("top_k must be at least 1.")
+def search_chunks(
+    query_embedding,
+    top_k=5,
+    search=None,
+    version=None,
+    ingested_after=None,
+    ingested_before=None,
+):
+    """Search semantically using cosine similarity and metadata filters."""
+
+    if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+        raise ValueError("top_k must be a positive integer.")
+
+    if version is not None and (
+        not isinstance(version, int)
+        or isinstance(version, bool)
+        or version < 1
+    ):
+        raise ValueError("version must be at least 1.")
 
     query_vector = np.array(query_embedding, dtype=float)
 
     if np.linalg.norm(query_vector) == 0:
         raise ValueError("Query embedding cannot be a zero vector.")
 
+    conditions = []
+    parameters = []
+
+    if search and search.strip():
+        conditions.append("LOWER(chunks.source) LIKE LOWER(?)")
+        parameters.append(f"%{search.strip()}%")
+
+    if version is not None:
+        conditions.append("metadata.version = ?")
+        parameters.append(version)
+
+    if ingested_after:
+        conditions.append("metadata.ingested_at >= ?")
+        parameters.append(ingested_after)
+
+    if ingested_before:
+        conditions.append("metadata.ingested_at <= ?")
+        parameters.append(ingested_before)
+
+    where_clause = ""
+
+    if conditions:
+        where_clause = "WHERE " + " AND ".join(conditions)
+
     _initialize_store()
 
     with _connection() as connection:
         rows = connection.execute(
-            """
-            SELECT source, text, chunk_index, embedding
-            FROM document_chunks
-            """
+            f"""
+            SELECT
+                chunks.source,
+                chunks.text,
+                chunks.chunk_index,
+                chunks.embedding
+            FROM document_chunks AS chunks
+            LEFT JOIN document_metadata AS metadata
+                ON chunks.source = metadata.source
+            {where_clause}
+            """,
+            parameters,
         ).fetchall()
 
     results = []
@@ -414,6 +461,92 @@ def search_chunks(query_embedding, top_k=5):
     )
 
     return results[:top_k]
+
+
+def search_chunks_by_keyword(
+    query,
+    top_k=5,
+    search=None,
+    version=None,
+    ingested_after=None,
+    ingested_before=None,
+):
+    """Search chunks using keywords and optional document metadata filters."""
+
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("Search query cannot be empty.")
+
+    if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+        raise ValueError("top_k must be a positive integer.")
+
+    if version is not None and (
+        not isinstance(version, int)
+        or isinstance(version, bool)
+        or version < 1
+    ):
+        raise ValueError("version must be at least 1.")
+
+    terms = query.lower().split()
+
+    conditions = []
+    parameters = []
+
+    for term in terms:
+        conditions.append("LOWER(chunks.text) LIKE ?")
+        parameters.append(f"%{term}%")
+
+    if search and search.strip():
+        conditions.append("LOWER(chunks.source) LIKE LOWER(?)")
+        parameters.append(f"%{search.strip()}%")
+
+    if version is not None:
+        conditions.append("metadata.version = ?")
+        parameters.append(version)
+
+    if ingested_after:
+        conditions.append("metadata.ingested_at >= ?")
+        parameters.append(ingested_after)
+
+    if ingested_before:
+        conditions.append("metadata.ingested_at <= ?")
+        parameters.append(ingested_before)
+
+    where_clause = " AND ".join(conditions)
+
+    sql = f"""
+        SELECT
+            chunks.source,
+            chunks.text,
+            chunks.chunk_index
+        FROM document_chunks AS chunks
+        LEFT JOIN document_metadata AS metadata
+            ON chunks.source = metadata.source
+        WHERE {where_clause}
+    """
+
+    _initialize_store()
+
+    with _connection() as connection:
+        rows = connection.execute(sql, parameters).fetchall()
+
+    results = []
+
+    for row in rows:
+        text_lower = row["text"].lower()
+        score = sum(text_lower.count(term) for term in terms)
+
+        results.append({
+            "source": row["source"],
+            "text": row["text"],
+            "chunk_index": row["chunk_index"],
+            "score": score,
+            "keyword_score": score,
+        })
+
+    results.sort(key=lambda item: item["score"], reverse=True)
+
+    return results[:top_k]
+
 
 def search_documents(
     search=None,
