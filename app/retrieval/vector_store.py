@@ -414,3 +414,138 @@ def search_chunks(query_embedding, top_k=5):
     )
 
     return results[:top_k]
+
+def search_documents(
+    search=None,
+    version=None,
+    ingested_after=None,
+    ingested_before=None,
+    sort_by="filename",
+    sort_order="asc",
+    page=1,
+    page_size=10,
+):
+    """Search, filter, sort, and paginate indexed documents."""
+
+    if page < 1:
+        raise ValueError("page must be at least 1.")
+
+    if page_size < 1 or page_size > 100:
+        raise ValueError("page_size must be between 1 and 100.")
+
+    if version is not None and version < 1:
+        raise ValueError("version must be at least 1.")
+
+    sort_columns = {
+        "filename": "chunks.source",
+        "file_size": "metadata.file_size",
+        "modified_at": "metadata.modified_at",
+        "ingested_at": "metadata.ingested_at",
+        "chunks": "COUNT(chunks.source)",
+        "version": "metadata.version",
+    }
+
+    if sort_by not in sort_columns:
+        raise ValueError(
+            f"Unsupported sort field: {sort_by}"
+        )
+
+    sort_order = sort_order.lower()
+
+    if sort_order not in {"asc", "desc"}:
+        raise ValueError("sort_order must be 'asc' or 'desc'.")
+
+    conditions = []
+    parameters = []
+
+    if search and search.strip():
+        conditions.append("LOWER(chunks.source) LIKE LOWER(?)")
+        parameters.append(f"%{search.strip()}%")
+
+    if version is not None:
+        conditions.append("metadata.version = ?")
+        parameters.append(version)
+
+    if ingested_after:
+        conditions.append("metadata.ingested_at >= ?")
+        parameters.append(ingested_after)
+
+    if ingested_before:
+        conditions.append("metadata.ingested_at <= ?")
+        parameters.append(ingested_before)
+
+    where_clause = ""
+
+    if conditions:
+        where_clause = "WHERE " + " AND ".join(conditions)
+
+    base_query = f"""
+        FROM document_chunks AS chunks
+        LEFT JOIN document_metadata AS metadata
+            ON chunks.source = metadata.source
+        {where_clause}
+        GROUP BY chunks.source
+    """
+
+    _initialize_store()
+
+    with _connection() as connection:
+        count_query = f"""
+            SELECT COUNT(*)
+            FROM (
+                SELECT chunks.source
+                {base_query}
+            ) AS matching_documents
+        """
+
+        total = connection.execute(
+            count_query,
+            parameters,
+        ).fetchone()[0]
+
+        offset = (page - 1) * page_size
+
+        results_query = f"""
+            SELECT
+                chunks.source,
+                COUNT(chunks.source) AS chunk_count,
+                metadata.file_hash,
+                metadata.file_size,
+                metadata.modified_at,
+                metadata.ingested_at,
+                metadata.version
+            {base_query}
+            ORDER BY {sort_columns[sort_by]} {sort_order.upper()},
+                     chunks.source ASC
+            LIMIT ? OFFSET ?
+        """
+
+        rows = connection.execute(
+            results_query,
+            parameters + [page_size, offset],
+        ).fetchall()
+
+    documents = [
+        {
+            "filename": row["source"],
+            "chunks": row["chunk_count"],
+            "file_hash": row["file_hash"],
+            "file_size": row["file_size"],
+            "modified_at": row["modified_at"],
+            "ingested_at": row["ingested_at"],
+            "version": row["version"],
+        }
+        for row in rows
+    ]
+
+    total_pages = (
+        (total + page_size - 1) // page_size
+    )
+
+    return {
+        "documents": documents,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }

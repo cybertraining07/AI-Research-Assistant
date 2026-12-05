@@ -1,8 +1,9 @@
 
+from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import FastAPI, HTTPException, UploadFile, File, Query
 
 from app.llm.ollama_client import generate_response
 from app.llm.rag import answer_question
@@ -11,6 +12,7 @@ from app.ingestion.pipeline import ingest_document
 from app.retrieval.vector_store import (
     list_documents,
     list_documents_with_metadata,
+    search_documents,
     delete_document,
 )
 from app.models.schemas import (
@@ -27,7 +29,7 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 app = FastAPI(
     title="AI Research Assistant",
     description="A local LLM-powered research assistant.",
-    version="0.5.0",
+    version="0.6.0",
 )
 
 
@@ -208,6 +210,64 @@ def get_documents():
         "total_documents": len(documents),
         "documents": documents,
     }
+
+
+# =====================================================
+# SEARCH, FILTER, SORT AND PAGINATE DOCUMENTS
+# =====================================================
+
+@app.get("/documents/search")
+def search_document_library(
+    q: str = Query(default="", max_length=255),
+    version: int | None = Query(default=None, ge=1),
+    ingested_after: date | None = None,
+    ingested_before: date | None = None,
+    sort_by: str = Query(
+        default="filename",
+        pattern="^(filename|file_size|modified_at|ingested_at|chunks|version)$",
+    ),
+    sort_order: str = Query(
+        default="asc",
+        pattern="^(asc|desc)$",
+    ),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+):
+    if (
+        ingested_after is not None
+        and ingested_before is not None
+        and ingested_after > ingested_before
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="ingested_after cannot be later than ingested_before.",
+        )
+
+    try:
+        result = search_documents(
+            search=q,
+            version=version,
+            ingested_after=(
+                ingested_after.isoformat()
+                if ingested_after else None
+            ),
+            ingested_before=(
+                ingested_before.isoformat() + "T23:59:59.999999"
+                if ingested_before else None
+            ),
+            sort_by=sort_by,
+            sort_order=sort_order,
+            page=page,
+            page_size=page_size,
+        )
+
+        return result
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
 
 # =====================================================
