@@ -10,6 +10,7 @@ from app.ingestion.document_loader import extract_text
 from app.ingestion.pipeline import ingest_document
 from app.retrieval.vector_store import (
     list_documents,
+    list_documents_with_metadata,
     delete_document,
 )
 from app.models.schemas import (
@@ -26,8 +27,21 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 app = FastAPI(
     title="AI Research Assistant",
     description="A local LLM-powered research assistant.",
-    version="0.3.0",
+    version="0.5.0",
 )
+
+
+def validate_filename(filename: str):
+    """Reject empty filenames and paths outside the upload directory."""
+    if (
+        not filename
+        or filename in {".", ".."}
+        or Path(filename).name != filename
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid document filename.",
+        )
 
 
 # =====================================================
@@ -105,7 +119,6 @@ def ask(request: AskRequest):
 
 @app.post("/documents/upload")
 async def upload_document(file: UploadFile = File(...)):
-
     extension = Path(file.filename or "").suffix.lower()
 
     if extension not in {".pdf", ".txt"}:
@@ -145,7 +158,7 @@ async def upload_document(file: UploadFile = File(...)):
 
         ingestion_result = ingest_document(str(file_path))
 
-    except Exception as exc:
+    except ValueError as exc:
         file_path.unlink(missing_ok=True)
 
         raise HTTPException(
@@ -153,26 +166,131 @@ async def upload_document(file: UploadFile = File(...)):
             detail=f"Document processing failed: {exc}",
         ) from exc
 
+    except RuntimeError as exc:
+        file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=503,
+            detail=f"Document processing service unavailable: {exc}",
+        ) from exc
+
+    except OSError as exc:
+        file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Document file operation failed: {exc}",
+        ) from exc
+
     return {
         "message": "Document uploaded and indexed successfully.",
         "filename": filename,
         "characters_extracted": len(extracted_text),
         "chunks_created": ingestion_result["chunks_created"],
+        "embeddings_generated": ingestion_result[
+            "embeddings_generated"
+        ],
+        "skipped": ingestion_result["skipped"],
+        "version": ingestion_result["version"],
         "preview": extracted_text[:500],
     }
 
 
 # =====================================================
-# LIST INDEXED DOCUMENTS
+# LIST DOCUMENTS WITH FULL METADATA
 # =====================================================
 
 @app.get("/documents")
 def get_documents():
-    documents = list_documents()
+    documents = list_documents_with_metadata()
 
     return {
         "total_documents": len(documents),
         "documents": documents,
+    }
+
+
+# =====================================================
+# GET INDIVIDUAL DOCUMENT DETAILS
+# =====================================================
+
+@app.get("/documents/{filename}")
+def get_document_details(filename: str):
+    validate_filename(filename)
+
+    documents = list_documents_with_metadata()
+
+    document = next(
+        (
+            item
+            for item in documents
+            if item["filename"] == filename
+        ),
+        None,
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found in the vector store.",
+        )
+
+    return {
+        "document": document,
+    }
+
+
+# =====================================================
+# MANUAL DOCUMENT RE-INGESTION
+# =====================================================
+
+@app.post("/documents/{filename}/reingest")
+def reingest_existing_document(filename: str):
+    validate_filename(filename)
+
+    file_path = UPLOAD_DIR / filename
+
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Original uploaded document not found.",
+        )
+
+    try:
+        result = ingest_document(str(file_path))
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Document re-ingestion failed: {exc}",
+        ) from exc
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Document processing service unavailable: {exc}",
+        ) from exc
+
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Document file operation failed: {exc}",
+        ) from exc
+
+    return {
+        "message": "Document re-ingestion check completed.",
+        "filename": filename,
+        "chunks_created": result["chunks_created"],
+        "embeddings_generated": result["embeddings_generated"],
+        "skipped": result["skipped"],
+        "reason": result.get("reason"),
+        "version": result["version"],
     }
 
 
@@ -182,19 +300,8 @@ def get_documents():
 
 @app.delete("/documents/{filename}")
 def remove_document(filename: str):
+    validate_filename(filename)
 
-    # Prevent path traversal and invalid filenames.
-    if (
-        not filename
-        or filename in {".", ".."}
-        or Path(filename).name != filename
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid document filename.",
-        )
-
-    # Check that the document exists in the index.
     documents = list_documents()
 
     document_exists = any(
@@ -208,7 +315,6 @@ def remove_document(filename: str):
             detail="Document not found in the vector store.",
         )
 
-    # Only delete files located inside the upload directory.
     upload_directory = UPLOAD_DIR.resolve()
     original_file = (UPLOAD_DIR / filename).resolve()
 
@@ -218,10 +324,8 @@ def remove_document(filename: str):
             detail="Invalid document path.",
         )
 
-    # Remove indexed chunks.
     result = delete_document(filename)
 
-    # Remove the original uploaded file if it exists.
     original_file_deleted = False
 
     if original_file.is_file():

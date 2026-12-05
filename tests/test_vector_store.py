@@ -177,3 +177,53 @@ def test_search_rejects_mismatched_dimensions(isolated_store):
 
     with pytest.raises(ValueError, match="dimensions"):
         vector_store.search_chunks([1.0, 0.0, 0.0])
+def test_list_documents_with_metadata_returns_full_metadata(
+    isolated_store,
+):
+    vector_store.save_document(
+        chunks=[
+            make_chunk(
+                "research.txt",
+                "Research content",
+                [0.1, 0.2, 0.3],
+            )
+        ],
+        file_hash="abc123",
+        file_size=1024,
+        modified_at=1700000000.0,
+    )
+
+    documents = vector_store.list_documents_with_metadata()
+
+    assert len(documents) == 1
+
+    document = documents[0]
+
+    assert document["filename"] == "research.txt"
+    assert document["chunks"] == 1
+    assert document["file_hash"] == "abc123"
+    assert document["file_size"] == 1024
+    assert document["modified_at"] == 1700000000.0
+    assert document["ingested_at"]
+    assert document["version"] == 1
+
+
+def test_list_documents_with_metadata_handles_legacy_documents(
+    isolated_store,
+):
+    vector_store.save_chunks([
+        make_chunk(
+            "legacy.txt",
+            "Legacy document content",
+            [0.1, 0.2, 0.3],
+        )
+    ])
+
+    documents = vector_store.list_documents_with_metadata()
+
+    assert len(documents) == 1
+    assert documents[0]["filename"] == "legacy.txt"
+    assert documents[0]["chunks"] == 1
+    assert documents[0]["file_hash"] is None
+    assert documents[0]["file_size"] is None
+    assert documents[0]["version"] is None
